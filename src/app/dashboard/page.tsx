@@ -1,55 +1,18 @@
 import type { Metadata } from 'next';
-import { eq } from 'drizzle-orm';
-import { redirect } from 'next/navigation';
 import { AdminDashboard } from '@/components/dashboard/admin-dashboard';
-import { db } from '@/db';
-import { admins } from '@/db/schema';
-import { getSession } from '@/lib/auth/session';
-import { getExternalParentChildren } from '@/lib/parent-child-api';
-import { getDashboardPaymentStats } from '@/lib/dashboard-stats';
+import { requireBackend } from '@/lib/backend-api';
 
-export const metadata: Metadata = {
-  title: 'Dashboard',
-  description: 'Administrator dashboard',
-};
-
+export const metadata: Metadata = { title: 'Dashboard', description: 'Administrator dashboard' };
+type MePayload = { user?: { id: string; email?: string } };
 export default async function DashboardPage() {
-  const session = await getSession();
-  if (!session) {
-    redirect('/login');
-  }
-
-  const [admin] = await db()
-    .select({
-      id: admins.id,
-      email: admins.email,
-      createdAt: admins.createdAt,
-    })
-    .from(admins)
-    .where(eq(admins.id, session.sub))
-    .limit(1);
-
-  if (!admin) {
-    redirect('/login');
-  }
-
-  const externalParents = await getExternalParentChildren().catch(() => null);
-  const paymentStats = await getDashboardPaymentStats();
-  const externalChildren = externalParents?.flatMap((parent) => parent.children) ?? [];
-
-  return (
-    <AdminDashboard
-      id={admin.id}
-      email={admin.email}
-      createdAt={admin.createdAt.toISOString()}
-      stats={{
-        parents: externalParents?.length ?? 0,
-        children: externalChildren.length,
-        premium: externalChildren.filter((child) => child.isPremium).length,
-        trial: externalChildren.filter((child) => !child.isPremium).length,
-        payments: paymentStats.total,
-        approvedPayments: paymentStats.approved,
-      }}
-    />
-  );
+  const [parentsPayload, paymentsPayload, mePayload] = await Promise.all([
+    requireBackend<{ parents?: Array<{ children?: Array<{ isPremium: boolean }> }> }>('/parent-child', { parents: [] }),
+    requireBackend<{ payments?: Array<{ status: string }> }>('/payments', { payments: [] }),
+    requireBackend<MePayload>('/auth/me', { user: undefined }),
+  ]);
+  const parents = parentsPayload.parents ?? [];
+  const children = parents.flatMap(parent => parent.children ?? []);
+  const payments = paymentsPayload.payments ?? [];
+  if (!mePayload.user) return null;
+  return <AdminDashboard id={mePayload.user.id} email={mePayload.user.email ?? ''} createdAt={new Date().toISOString()} stats={{ parents: parents.length, children: children.length, premium: children.filter(child => child.isPremium).length, trial: children.filter(child => !child.isPremium).length, payments: payments.length, approvedPayments: payments.filter(payment => payment.status === 'approved').length }} />;
 }

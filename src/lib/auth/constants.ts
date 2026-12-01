@@ -2,10 +2,7 @@
  * `__Host-` prefix in production: Path=/, no Domain, Secure — binds cookie to host.
  * Omitted in development so HTTP localhost sessions still work.
  */
-export const SESSION_COOKIE_NAME =
-  process.env.NODE_ENV === 'production'
-    ? '__Host-admin_session'
-    : 'admin_session';
+export const SESSION_COOKIE_NAME = 'auth';
 
 /** Bcrypt hash of `password!` — used when no admin row exists (timing mitigation). */
 export const PASSWORD_TIMING_PLACEHOLDER_HASH =
